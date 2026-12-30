@@ -87,6 +87,14 @@ for line, path in (("password=${DB_PASSWORD:hunter22}", "a.properties"), ("pwd: 
 ok("tham chiếu biến không bị che", sg.hide("password=${DB_PASSWORD}", "a.properties") == "password=${DB_PASSWORD}")
 ok("chặn file khoá", all(sg.BLOCK.search(f) for f in ("prod.env", "a/x.env.local", "main.tfvars", "terraform.tfstate.backup")))
 sg.TERMS[:] = ["Acme"]; ok("che tên trong --hide", "acme" not in sg.hide("client acme").lower())
+sg.TERMS = ["Acme", "Acme Corp"]
+ok("tên trong mật khẩu không làm lọt phần còn lại", "2024" not in sg.hide("password=Acme2024!", "a.properties"), sg.hide("password=Acme2024!", "a.properties"))
+ok("từ dài che trước", "Corp" not in sg.hide("Acme Corp"), sg.hide("Acme Corp"))
+for line in ("<password><![CDATA[hunter22]]></password>", '<add value="hunter22" key="ApiKey"/>', '<property name="db.password" type="s" value="hunter22"/>'):
+    ok("che: " + line, "hunter22" not in sg.hide(line, "a.xml"), sg.hide(line, "a.xml"))
+ok("đường dẫn che khoá, giữ tên dài", "ghp_" not in sg.hidepath("a/ghp_%s.txt" % ("x" * 24)) and sg.hidepath("a/%s.java" % ("Ab" * 30)).endswith("Ab.java"))
+sg.TERMS = None; (H / "t").mkdir(); (H / "t/s.json").write_text('{"hide": ["Zeta"]}', encoding="utf-8"); sg.MINE = H / "t/s.json"
+ok("chưa gọi load() vẫn che tên", "Zeta" not in sg.hide("Zeta"))
 M = W / "pwned"; c, o = run("safe_git.py", "find", "shop-queue", "--", "--open-files-in-pager=touch %s;" % M); ok("mẫu tìm không chạy được lệnh", not M.exists(), o)
 ok("repo không bị thay đổi", not subprocess.run(["git", "-C", str(R), "status", "--porcelain"], env=ENV, capture_output=True).stdout)
 

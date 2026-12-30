@@ -25,6 +25,7 @@ CONF = re.compile(r"\.(env|properties|ya?ml|toml|ini|conf|cfg|json|xml|sh)$|(^|/
 AI = re.compile(r"co-authored-by:.*(claude|copilot|cursor|codex|gemini|aider|devin)|generated with .*(claude|codex|cursor)", re.I)
 
 WORD = r"[\w.\-]*(?:passw(?:or)?d|pwd|secret|token|api[_\-.]?key|access[_\-.]?key|private[_\-.]?key|credential|jwt)[\w.\-]*"
+LONG = re.compile(r"\b[A-Fa-f0-9]{32,}\b|(?<![\w/.])[A-Za-z0-9+/]{48,}={0,2}(?![\w/])")
 RULES = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*"), "[ĐÃ CHE: private key]"),
     (re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{12,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bsk-[\w\-]{16,}|\bAIza[\w\-]{20,}|"
@@ -32,26 +33,41 @@ RULES = [
     (re.compile(r"(\w+://[^\s:/@]*:)[^\s@/]+(@)"), r"\1[ĐÃ CHE]\2"),
     (re.compile(r"((?i:" + WORD + r")[\"']?\s*[:=]\s*)([\"'])(?!\$\{[^}:]*\}\2)[^\"']{3,}\2"), r"\1\2[ĐÃ CHE]\2"),
     (re.compile(r"(\$\{(?i:" + WORD + r"):-?)[^}]+(\})"), r"\1[ĐÃ CHE]\2"),
-    (re.compile(r"(<(?i:" + WORD + r")(?:\s[^<>]*)?>)(?!\$\{[^}:]*\}<)[^<]+(</)"), r"\1[ĐÃ CHE]\2"),
-    (re.compile(r"((?:name|key)=[\"'](?i:" + WORD + r")[\"']\s+value=[\"'])(?!\$\{[^}:]*\}[\"'])[^\"']+"), r"\1[ĐÃ CHE]"),
-    (re.compile(r"\b[A-Fa-f0-9]{32,}\b|(?<![\w/.])[A-Za-z0-9+/]{48,}={0,2}(?![\w/])"), "[ĐÃ CHE: chuỗi dài]"),
+    (re.compile(r"(<(?i:" + WORD + r")(?:\s[^<>]*)?>\s*(?:<!\[CDATA\[)?)(?!\$\{[^}:]*\}[<\]])(?:(?!\]\]>)[^<])+(\]\]>|</)"), r"\1[ĐÃ CHE]\2"),
     (re.compile(r"\b([\w.+\-])[\w.+\-]*@([\w\-]+\.[\w.\-]+)"), r"\1***@\2"),
 ]
-CONF_RULE = re.compile(r"((?i:" + WORD + r")[\"']?\s*[:=]\s*)(?!\s*[\"']?\$\{[^}:]*\}[\"']?[,;]?\s*$)(?!\[ĐÃ CHE)(\S.*)$")
+CONF_RULE = re.compile(r"((?i:" + WORD + r")[\"']?\s*[:=]\s*)(?!\s*[\"']?\$\{[^}:]*\}[\"']?[,;]?\s*$)(?!\[ĐÃ CHE[^\]]*\]\s*$)(\S.*)$")
 DOC_RULE = re.compile(r"((?i:" + WORD + r")[\"'`]?\s*[:=]\s*)[\"'`]?(?=\S*\d)[^\s\"'`$]{6,}")
 
-TERMS = []  # từ người dùng khai qua --hide, nạp trong load()
+TAG = re.compile(r"""<(?:[^<>"']|"[^"]*"|'[^']*')*>""")
+SECRET_ATTR = re.compile(r"\b(?:name|key)\s*=\s*([\"'])(?i:" + WORD + r")\1")
+VALUE_ATTR = re.compile(r"(\bvalue\s*=\s*([\"']))(?!\$\{[^}:]*\}\2)(?:(?!\2).)+")
+
+def tag(m):
+    return VALUE_ATTR.sub(r"\1[ĐÃ CHE]", m.group(0)) if SECRET_ATTR.search(m.group(0)) else m.group(0)
+
+TERMS = None  # từ khai qua --hide; None là chưa nạp
 
 def mask(text):
-    for t in TERMS: text = re.sub(re.escape(t), "[ĐÃ CHE: tên]", text, flags=re.I)
-    return text
+    global TERMS
+    if TERMS is None:  # tự nạp, để nơi nào quên gọi load() vẫn che
+        f = next((f for f in [MINE] + OTHER if f.exists()), None)
+        TERMS = [x for x in json.loads(f.read_text(encoding="utf-8")).get("hide", []) if x] if f else []
+    if not TERMS: return text
+    # một lượt, từ dài trước, để từ này không cắt ngang hay sửa dấu che của từ kia
+    return re.sub("|".join(map(re.escape, sorted(TERMS, key=len, reverse=True))), "[ĐÃ CHE: tên]", text, flags=re.I)
 
 def hide(line, path=""):
-    line = mask(line)
+    line = TAG.sub(tag, line)
     for rx, to in RULES: line = rx.sub(to, line)
     if CONF.search(path): line = CONF_RULE.sub(r"\1[ĐÃ CHE]", line)
     elif DOC.search(path): line = DOC_RULE.sub(r"\1[ĐÃ CHE]", line)
-    return line
+    return mask(line)  # che tên sau cùng, nếu trước thì mật khẩu chứa tên sẽ lọt phần còn lại
+
+def hidepath(p):  # như hide() nhưng không coi đường dẫn dài là khoá
+    for rx, to in RULES:
+        if rx is not LONG: p = rx.sub(to, p)
+    return mask(p)
 
 def die(msg): sys.exit("DỪNG: " + msg)
 
@@ -64,7 +80,8 @@ def git(repo, *args, ok=(0,)):
 def load():
     for f in [MINE] + OTHER:
         if f.exists():
-            src = json.loads(f.read_text(encoding="utf-8")); TERMS[:] = [t for t in src.get("hide", []) if t]
+            global TERMS
+            src = json.loads(f.read_text(encoding="utf-8")); TERMS = [x for x in src.get("hide", []) if x]
             return src, f
     die("chưa có sources.json. Chạy: safe_git.py init --repo ... --kind ...")
 
@@ -122,7 +139,7 @@ def scan(a):
         rest = {}
         for c in allc:
             if c["mail"] not in me: rest.setdefault((c["name"], c["mail"]), []).append(c)
-        if rest: print("Tác giả khác (có ai là bạn với email khác không?): " + "; ".join("%s <%s> %d" % (mask(n), hide(m), len(v)) for (n, m), v in rest.items()))
+        if rest: print("Tác giả khác (có ai là bạn với email khác không?): " + "; ".join("%s <%s> %d" % (hide(n), hide(m), len(v)) for (n, m), v in rest.items()))
         area = {}
         for c in allc:
             for add, _, f in c["files"]:
@@ -130,7 +147,7 @@ def scan(a):
                 p = Path(f).parts; k = "/".join(p[:-1][-3:]) or "."
                 area.setdefault(k, [0, 0])[c["mail"] not in me] += add
         print("Dòng thêm vào theo thư mục (bạn / người khác, đã bỏ lock file và thư viện):")
-        for k, (x, y) in sorted(area.items(), key=lambda t: -t[1][0])[:15]: print("  %-44s %6d / %d" % (mask(k), x, y))
+        for k, (x, y) in sorted(area.items(), key=lambda t: -t[1][0])[:15]: print("  %-44s %6d / %d" % (hidepath(k), x, y))
         print("Commit của bạn (mới nhất trước, tối đa 60):")
         for c in mine[:60]:
             add = sum(x[0] for x in c["files"]); noise = sum(x[0] for x in c["files"] if NOISE.search(x[2]))
@@ -150,7 +167,7 @@ def ls(a):
     src, _ = load(); r = pick(src, a.id)
     if r["kind"] == "employer": die("không liệt kê file repo công ty.")
     fs = [f for f in git(r["path"], "ls-tree", "-r", "--name-only", "HEAD").splitlines() if not NOISE.search(f) and not BLOCK.search(f)]
-    print("\n".join(mask(f) for f in fs[:300]))
+    print("\n".join(hidepath(f) for f in fs[:300]))
     if len(fs) > 300: print("... còn %d file, dùng find để thu hẹp" % (len(fs) - 300))
 
 def find(a):
@@ -168,7 +185,7 @@ def find(a):
         order = sorted(hits, key=lambda h: (bool(DOC.search(h[0])), bool(TEST.search(h[0]))))
         for f, n, text in order[:20]:
             b = blame(path, f, n)[0]
-            print("  %s:%d  %s %s | %s" % (mask(f), n, b["h"], "BẠN" if b["mail"] in me else "người khác", hide(text.strip(), f)[:110]))
+            print("  %s:%d  %s %s | %s" % (hidepath(f), n, b["h"], "BẠN" if b["mail"] in me else "người khác", hide(text.strip(), f)[:110]))
         if len(hits) > 20: print("  ... còn %d dòng, thu hẹp mẫu tìm" % (len(hits) - 20))
         if not hits or all(DOC.search(h[0]) for h in hits):
             old = git(path, "log", "--no-merges", "--date=short", "--format=%h %ad %aE %s", "-i", "--extended-regexp", "-G", pat, "--", ".", ":(exclude)*.md").splitlines()
