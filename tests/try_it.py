@@ -26,7 +26,7 @@ def ok(name, cond, out=""):
 
 R.mkdir(); subprocess.run(["git", "init", "-q", "-b", "main", str(R)], check=True, env=ENV)
 PUB = "class OutboxPublisher {\n  @Channel(\"orders\") Emitter<String> emitter; // RabbitMQ\n  @Scheduled(every = \"2s\")\n  void publish() {\n    for (OutboxEvent e : OutboxEvent.unsent(100)) {\n      emitter.send(e.payload);\n      e.sent = true;\n    }\n  }\n}\n"
-commit("feat: orders and outbox", {"README.md": "# shop-queue\nDemo app\n", J + "OutboxPublisher.java": PUB,
+commit("feat: orders and outbox", {"README.md": "# shop-queue\nDemo app, HEAD office\n", J + "OutboxPublisher.java": PUB,
     J + "OrderService.java": "class OrderService {\n  @Transactional\n  Order create(Order o) {\n    em.persist(o);\n    em.persist(new OutboxEvent(\"order.created\", o.id));\n    return o;\n  }\n}\n"})
 commit("feat: retry\n\nCo-Authored-By: Claude <noreply@example.com>", {J + "OrderConsumer.java": "class OrderConsumer {\n  @Incoming(\"orders\")\n  @Retry(maxRetries = 3)\n  void on(String m) { handle(m); } // failed -> dead letter queue\n}\n"})
 
@@ -79,6 +79,15 @@ E = W / "home-cty"; E.mkdir(); run("safe_git.py", "init", "--repo", R, "--kind",
 c, o = try_plan(plan, home=E); ok("không lấy code công ty làm đáp án", c != 0 and "repo công ty" in o, o)
 E2 = W / "home-2"; (E2 / ".cv-proof").mkdir(parents=True); shutil.copy(H / ".defend-your-code/sources.json", E2 / ".cv-proof/sources.json")
 c, o = run("safe_git.py", "find", "shop-queue", "outbox", home=E2); ok("dùng lại khai báo của cv-proof", c == 0 and "BẠN" in o, o)
+import importlib.util
+sp = importlib.util.spec_from_file_location("sg", S / "safe_git.py"); sg = importlib.util.module_from_spec(sp); sp.loader.exec_module(sg)
+for line, path in (("password=${DB_PASSWORD:hunter22}", "a.properties"), ("pwd: ${PW:-hunter22}", "a.yml"), ('x = "${db.password:hunter22}"', "A.java"),
+                   ("<password>hunter22</password>", "pom.xml"), ('<add key="ApiKey" value="hunter22"/>', "web.config"), ("DB_PASSWORD=hunter22", "prod.env")):
+    ok("che: " + line, "hunter22" not in sg.hide(line, path), sg.hide(line, path))
+ok("tham chiếu biến không bị che", sg.hide("password=${DB_PASSWORD}", "a.properties") == "password=${DB_PASSWORD}")
+ok("chặn file khoá", all(sg.BLOCK.search(f) for f in ("prod.env", "a/x.env.local", "main.tfvars", "terraform.tfstate.backup")))
+sg.TERMS[:] = ["Acme"]; ok("che tên trong --hide", "acme" not in sg.hide("client acme").lower())
+M = W / "pwned"; c, o = run("safe_git.py", "find", "shop-queue", "--", "--open-files-in-pager=touch %s;" % M); ok("mẫu tìm không chạy được lệnh", not M.exists(), o)
 ok("repo không bị thay đổi", not subprocess.run(["git", "-C", str(R), "status", "--porcelain"], env=ENV, capture_output=True).stdout)
 
 if keep:  # cất đáp án sang một bên để skill phải tự làm lại từ đầu
