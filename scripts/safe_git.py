@@ -33,18 +33,16 @@ RULES = [
     (re.compile(r"(\w+://[^\s:/@]*:)[^\s@/]+(@)"), r"\1[ĐÃ CHE]\2"),
     (re.compile(r"((?i:" + WORD + r")[\"']?\s*[:=]\s*)([\"'])(?!\$\{[^}:]*\}\2)[^\"']{3,}\2"), r"\1\2[ĐÃ CHE]\2"),
     (re.compile(r"(\$\{(?i:" + WORD + r"):-?)[^}]+(\})"), r"\1[ĐÃ CHE]\2"),
-    (re.compile(r"(<(?i:" + WORD + r")(?:\s[^<>]*)?>\s*(?:<!\[CDATA\[)?)(?!\$\{[^}:]*\}[<\]])(?:(?!\]\]>)[^<])+(\]\]>|</)"), r"\1[ĐÃ CHE]\2"),
+    (re.compile(r"(<(?i:" + WORD + r")(?:\s[^<>]*)?>\s*<!\[CDATA\[)(?!\$\{[^}:]*\}\]\])(?:(?!\]\]>).)+"), r"\1[ĐÃ CHE]"),
+    (re.compile(r"(<(?i:" + WORD + r")(?:\s[^<>]*)?>)(?!\s*<!\[CDATA\[)(?!\$\{[^}:]*\}<)[^<]+(</)"), r"\1[ĐÃ CHE]\2"),
+    (LONG, "[ĐÃ CHE: chuỗi dài]"),
     (re.compile(r"\b([\w.+\-])[\w.+\-]*@([\w\-]+\.[\w.\-]+)"), r"\1***@\2"),
 ]
 CONF_RULE = re.compile(r"((?i:" + WORD + r")[\"']?\s*[:=]\s*)(?!\s*[\"']?\$\{[^}:]*\}[\"']?[,;]?\s*$)(?!\[ĐÃ CHE[^\]]*\]\s*$)(\S.*)$")
 DOC_RULE = re.compile(r"((?i:" + WORD + r")[\"'`]?\s*[:=]\s*)[\"'`]?(?=\S*\d)[^\s\"'`$]{6,}")
 
-TAG = re.compile(r"""<(?:[^<>"']|"[^"]*"|'[^']*')*>""")
 SECRET_ATTR = re.compile(r"\b(?:name|key)\s*=\s*([\"'])(?i:" + WORD + r")\1")
 VALUE_ATTR = re.compile(r"(\bvalue\s*=\s*([\"']))(?!\$\{[^}:]*\}\2)(?:(?!\2).)+")
-
-def tag(m):
-    return VALUE_ATTR.sub(r"\1[ĐÃ CHE]", m.group(0)) if SECRET_ATTR.search(m.group(0)) else m.group(0)
 
 TERMS = None  # từ khai qua --hide; None là chưa nạp
 
@@ -54,11 +52,15 @@ def mask(text):
         f = next((f for f in [MINE] + OTHER if f.exists()), None)
         TERMS = [x for x in json.loads(f.read_text(encoding="utf-8")).get("hide", []) if x] if f else []
     if not TERMS: return text
+    forms = set(TERMS)
+    for x in TERMS:  # email đã bị rút thành a***@... thì so theo dạng đó nữa
+        for rx, to in RULES: x = rx.sub(to, x)
+        forms.add(x)
     # một lượt, từ dài trước, để từ này không cắt ngang hay sửa dấu che của từ kia
-    return re.sub("|".join(map(re.escape, sorted(TERMS, key=len, reverse=True))), "[ĐÃ CHE: tên]", text, flags=re.I)
+    return re.sub("|".join(map(re.escape, sorted(forms, key=len, reverse=True))), "[ĐÃ CHE: tên]", text, flags=re.I)
 
 def hide(line, path=""):
-    line = TAG.sub(tag, line)
+    if SECRET_ATTR.search(line): line = VALUE_ATTR.sub(r"\1[ĐÃ CHE]", line)
     for rx, to in RULES: line = rx.sub(to, line)
     if CONF.search(path): line = CONF_RULE.sub(r"\1[ĐÃ CHE]", line)
     elif DOC.search(path): line = DOC_RULE.sub(r"\1[ĐÃ CHE]", line)

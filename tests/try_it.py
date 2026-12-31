@@ -95,6 +95,15 @@ for line in ("<password><![CDATA[hunter22]]></password>", '<add value="hunter22"
 ok("đường dẫn che khoá, giữ tên dài", "ghp_" not in sg.hidepath("a/ghp_%s.txt" % ("x" * 24)) and sg.hidepath("a/%s.java" % ("Ab" * 30)).endswith("Ab.java"))
 sg.TERMS = None; (H / "t").mkdir(); (H / "t/s.json").write_text('{"hide": ["Zeta"]}', encoding="utf-8"); sg.MINE = H / "t/s.json"
 ok("chưa gọi load() vẫn che tên", "Zeta" not in sg.hide("Zeta"))
+sg.TERMS = []  # mỗi quy tắc một dòng, để mất quy tắc nào là thấy ngay
+for name, line, secret in (("khoá riêng", "-----BEGIN RSA PRIVATE KEY----- MIIabc", "MIIabc"), ("token", "t = ghp_" + "a" * 24, "a" * 24),
+        ("mật khẩu trong URL", "postgres://u:hunter22@db/x", "hunter22"), ("mật khẩu trong nháy", 'password = "hunter22"', "hunter22"),
+        ("chuỗi hex dài", "h = " + "0af9" * 10, "0af9" * 10), ("chuỗi base64 dài", "k = " + "QmFz" * 14, "QmFz" * 14),
+        ("email", "mail nguyen.van@example.com", "nguyen.van"), ("CDATA có dấu <", "<password><![CDATA[hun<ter22]]></password>", "ter22"),
+        ("thẻ chưa đóng", '<property name="db.password" value="hunter22"', "hunter22"),
+        ("thuộc tính ở dòng nối", 'name="db.password" value="hunter22" />', "hunter22")):
+    ok("che " + name, secret not in sg.hide(line, "A.java"), sg.hide(line, "A.java"))
+sg.TERMS = ["boss@acme.vn"]; ok("--hide là email vẫn che", "acme" not in sg.hide("hỏi boss@acme.vn"), sg.hide("hỏi boss@acme.vn"))
 M = W / "pwned"; c, o = run("safe_git.py", "find", "shop-queue", "--", "--open-files-in-pager=touch %s;" % M); ok("mẫu tìm không chạy được lệnh", not M.exists(), o)
 ok("repo không bị thay đổi", not subprocess.run(["git", "-C", str(R), "status", "--porcelain"], env=ENV, capture_output=True).stdout)
 
