@@ -51,3 +51,7 @@ python3 tests/try_it.py
 ```
 
 Test dựng một repo mẫu bịa trong thư mục tạm rồi xoá.
+
+## Giấy phép
+
+[MIT](LICENSE)
