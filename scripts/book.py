@@ -66,7 +66,7 @@ def plan(a):
         if not 2 <= len(q.get("points", [])) <= 4: E("cần 2 tới 4 ý đáp án, chốt trước khi hỏi")
         rid, an = q.get("repo", "-"), q.get("anchor", "")
         if rid != "-":
-            r = repo(rid); m = re.fullmatch(r"(.+):(\d+)", an); n = len(sg.git(r["path"], "show", "HEAD:" + m.group(1), ok=(0, 128)).splitlines()) if m else 0
+            r = repo(rid); m = re.fullmatch(r"(.+):(\d+)", an); n = len(sg.lines(sg.git(r["path"], "show", "HEAD:" + m.group(1), ok=(0, 128)))) if m else 0
             if not m or not 0 < int(m.group(2)) <= n: E("anchor '%s' không có trong code hiện tại" % an)
             else: q["path"] = m.group(1); q["head"] = sg.git(r["path"], "rev-parse", "HEAD").strip()
         elif not q.get("basis"): E("không có code thì ghi basis: đáp án dựa vào đâu")
