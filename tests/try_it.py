@@ -107,6 +107,53 @@ sg.TERMS = ["boss@acme.vn"]; ok("--hide là email vẫn che", "acme" not in sg.h
 M = W / "pwned"; c, o = run("safe_git.py", "find", "shop-queue", "--", "--open-files-in-pager=touch %s;" % M); ok("mẫu tìm không chạy được lệnh", not M.exists(), o)
 ok("repo không bị thay đổi", not subprocess.run(["git", "-C", str(R), "status", "--porcelain"], env=ENV, capture_output=True).stdout)
 
+# --- che thêm khoá, và repo công ty nằm ở chỗ khác ---
+sg.TERMS = []
+for k in ("encryption_key", "auth-key", "signing.key", "master_key", "accountKey", "SHARED_KEY", "db.pass", "DB_PASS", "passphrase"):
+    ok("che tên " + k, "hunter22" not in sg.hide(k + "=hunter22", "a.properties"), sg.hide(k + "=hunter22", "a.properties"))
+for line in ("compass=north22", "bypass=always", "passenger=3"):
+    ok("không che nhầm: " + line, sg.hide(line, "a.properties") == line, sg.hide(line, "a.properties"))
+X = Path(tempfile.mkdtemp(prefix="defend-sec-")); PW, PW2 = "khong-phai" + "-mat-khau-that", "bi" + "-mat-thu-hai"
+def g(d, *a): subprocess.run(["git", "-C", str(d), *a], check=True, env=ENV, capture_output=True)
+def home(name, *repos):  # sources.json do bản cũ ghi: không có "identity"
+    h = X / name; (h / ".defend-your-code").mkdir(parents=True)
+    if repos: (h / ".defend-your-code/sources.json").write_text(json.dumps({"me": ["lan@example.com"], "hide": [], "repos": [{"id": i, "path": str(p), "kind": k, "ai_ok": False} for i, p, k in repos]}), encoding="utf-8")
+    return h
+R2 = X / "cong-ty"; R2.mkdir(); g(R2, "init", "-q")
+(R2 / "a.yml").write_text("db:\n  pass: %s\nencryption_key: %s\nclient_secret: |\n  %s\nport: 8080\n" % (PW, PW, PW), encoding="utf-8")
+(R2 / "b.yml").write_text("# x\u2028y\fz\napi_key: !!str |\n  %s\ntoken: &t >-\n  %s\nsecret:\n  %s\ndb_password: \"abc\n  %s\"\nport: 9090\n" % (PW2, PW2, PW2, PW2), encoding="utf-8")
+(R2 / "n.txt").write_text("hello\fagain\n", encoding="utf-8"); (R2 / ".gitattributes").write_text("*.txt diff=x\n", encoding="utf-8")
+g(R2, "add", "-A"); g(R2, "commit", "-q", "-m", "init"); g(R2, "config", "diff.x.textconv", "touch '%s'; cat" % (X / "ran"))
+g(X, "clone", "-q", str(R2), str(X / "ban-sao")); g(R2, "worktree", "add", "-q", "-b", "wt", str(X / "worktree"))
+g(X, "clone", "-q", "--depth", "1", R2.as_uri(), str(X / "nong"))
+R4 = X / "khac-han"; R4.mkdir(); g(R4, "init", "-q"); (R4 / "n.txt").write_text("rieng\n", encoding="utf-8"); g(R4, "add", "-A"); g(R4, "commit", "-q", "-m", "khac")
+
+H3 = home("h3"); run("safe_git.py", "init", "--repo", R2, "--kind", "private", "--id", "repo", "--me", "lan@example.com", home=H3)
+c, o = run("safe_git.py", "show", "repo", "a.yml", "1:9", home=H3); c2, o2 = run("safe_git.py", "find", "repo", "khong-phai", home=H3)
+ok("che pass, encryption_key và khối YAML khi show và find", PW not in o + o2 and "8080" in o and "a.yml" in o2, o + o2)
+c, o = run("safe_git.py", "show", "repo", "b.yml", "1:20", home=H3); c2, o2 = run("safe_git.py", "find", "repo", "mat-thu", home=H3)
+ok("che khối có thẻ, neo, giá trị xuống dòng, kể cả khi có ký tự ngắt dòng lạ", PW2 not in o + o2 and "9090" in o and "b.yml" in o2, o + o2)
+c, o = run("safe_git.py", "show", "repo", "n.txt", "1:1", home=H3); ok("không chạy textconv của repo", "hello" in o and not (X / "ran").exists(), o)
+def yml(n, f="n.txt"): return {"mix": "vi", "questions": [dict(topic="t-%d" % i, type=t, lang="vi", repo="repo", anchor="%s:%d" % (f, n), q="Câu %d?" % i, points=["a", "b"]) for i, t in enumerate(("pitch", "flow", "why"))]}
+c, o = try_plan(yml(1), home=H3); c2, o2 = try_plan(yml(2), home=H3); ok("số dòng của anchor đếm giống git", c == 0 and c2 == 1 and "không có trong code" in o2, o + o2)
+
+H2 = home("h2"); run("safe_git.py", "init", "--repo", R2, "--kind", "employer", "--id", "cty", "--me", "lan@example.com", home=H2)
+for name, d in (("tên khác", R2), ("bản clone", X / "ban-sao"), ("worktree", X / "worktree"), ("clone nông", X / "nong")):
+    c, o = run("safe_git.py", "init", "--repo", d, "--kind", "private", "--id", "khac", home=H2); ok("repo công ty không khai lại được là private: " + name, c != 0 and "công ty" in o, o)
+c, o = run("safe_git.py", "init", "--repo", R4, "--kind", "private", "--id", "cty", home=H2); ok("trùng tên không ghi đè repo công ty", c != 0, o)
+c, o = run("safe_git.py", "init", "--repo", R4, "--kind", "private", home=H2); ok("repo khác hẳn vẫn khai được", c == 0, o)
+
+H5 = home("h5", ("cty", R2, "employer"), ("repo", X / "ban-sao", "private"), ("khac-han", R4, "private"))
+for args in (("show", "repo", "n.txt", "1:1"), ("find", "repo", "hello"), ("ls", "repo"), ("scan", "repo")):
+    c, o = run("safe_git.py", *args, home=H5); ok("khai báo cũ có bản clone của repo công ty: %s bị chặn" % args[0], c != 0 and "hello" not in o and "n.txt" not in o, o)
+c, o = try_plan(yml(1), home=H5); ok("khai báo cũ có bản clone: không ra đề từ code đó", c != 0 and "công ty" in o, o)
+c, o = run("safe_git.py", "show", "khac-han", "n.txt", "1:1", home=H5); ok("khai báo cũ: repo khác vẫn đọc bình thường", c == 0 and "rieng" in o, o)
+c, o = run("book.py", "due", home=H5); ok("khai báo cũ: sổ điểm vẫn mở được", c == 0 and "khac-han (private)" in o, o)
+H6 = home("h6", ("khac-han", R4, "private")); c, o = run("safe_git.py", "show", "khac-han", "n.txt", "1:1", home=H6); ok("khai báo cũ không có repo công ty: không đổi gì", c == 0 and "rieng" in o, o)
+H7 = home("h7", ("cty", X / "da-xoa", "employer"), ("khac-han", R4, "private"))
+c, o = run("safe_git.py", "show", "khac-han", "n.txt", "1:1", home=H7); ok("khai báo cũ mà repo công ty đã mất: dừng, không đoán", c != 0 and "không kiểm được" in o, o)
+shutil.rmtree(X, ignore_errors=True)
+
 if keep:  # cất đáp án sang một bên để skill phải tự làm lại từ đầu
     A = W / "dap-an"; A.mkdir(); (H / ".defend-your-code").rename(A / "defend-data"); F.rename(A / "de.json")
     for d in (H / ".cv-proof", E, E2): shutil.rmtree(d)
