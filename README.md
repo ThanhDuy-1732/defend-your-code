@@ -42,7 +42,8 @@ Gõ `dừng` để sang tổng kết ngay. Skill không tự nhắc lịch, nên
 - Điểm, đề và khai báo repo nằm ở `~/.defend-your-code/`, ngoài mọi repo.
 - Code được đọc qua `scripts/safe_git.py`: script không ghi vào repo, không gọi mạng, từ chối `.env` và file khoá, che khoá, mật khẩu, email và các từ bạn khai qua `--hide`.
 - Phần code đã che vẫn được đưa vào mô hình AI. Bộ che dựa theo mẫu nên có thể sót, đừng coi nó là bảo đảm.
-- Repo công ty (`employer`): không đọc code, chỉ hỏi theo lời bạn kể.
+- Repo công ty (`employer`): không đọc code, chỉ hỏi theo lời bạn kể. Bản clone hoặc worktree của repo đó cũng bị từ chối, kể cả khi khai là `private`.
+- Việc chặn repo công ty là để tránh làm nhầm, không phải ranh giới bảo mật: agent có quyền chạy lệnh trên máy bạn vẫn có thể đi vòng qua script.
 
 ## Chạy test
 
